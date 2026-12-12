@@ -1,0 +1,80 @@
+# Publishes Savo to NuGet.org as a .NET tool using Trusted Publishing (OIDC).
+#
+# NuGet.org side (one-time setup): account -> Trusted Publishing -> GitHub Actions
+#   Repository owner: <your GitHub owner>
+#   Repository name:  <this repository>
+#   Workflow file:    publish-nuget.yml
+#   Environment:      (leave blank)
+#
+# Publishing is keyed to git tags: push a tag such as v0.2.0, or run this
+# workflow manually from the Actions tab (uses the version in Savo.csproj).
+# The package is installed with: dotnet tool install --global Savo
+name: Publish to NuGet
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Pack and push to NuGet.org
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # required for NuGet Trusted Publishing (OIDC token exchange)
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Determine package version
+        id: version
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Pack
+        shell: bash
+        run: |
+          if [ -n "${{ steps.version.outputs.version }}" ]; then
+            dotnet pack Savo/Savo.csproj -c Release \
+              -p:Version="${{ steps.version.outputs.version }}" \
+              -o artifacts/package
+          else
+            dotnet pack Savo/Savo.csproj -c Release -o artifacts/package
+          fi
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-package
+          path: artifacts/package/*.nupkg
+
+      # Exchanges the GitHub OIDC token for a short-lived NuGet API key.
+      # No long-lived NuGet API key secret is stored in this repository.
+      - name: Log in to NuGet.org (Trusted Publishing)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          nuget-org-user: ${{ vars.NUGET_ORG_USER || github.actor }}
+
+      - name: Push to NuGet.org
+        shell: bash
+        run: >-
+          dotnet nuget push artifacts/package/*.nupkg
+          --api-key "${{ steps.login.outputs.NUGET_API_KEY }}"
+          --source https://api.nuget.org/v3/index.json
+          --skip-duplicate

@@ -1,0 +1,12 @@
+{
+  "name": "security-audit",
+  "version": "1.0.0",
+  "description": "Security review of C# code: injection, auth, secrets and unsafe patterns.",
+  "tags": [
+    "security",
+    "security-audit",
+    "csharp",
+    "code-review"
+  ],
+  "entrypoint": "SKILL.md"
+}

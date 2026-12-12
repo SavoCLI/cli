@@ -1,0 +1,15 @@
+{
+  "name": "dotnet-performance",
+  "version": "1.0.0",
+  "description": "Specialist .NET and C# performance analysis: allocations, async and threading.",
+  "tags": [
+    "dotnet",
+    "csharp",
+    "dotnet-performance",
+    "performance",
+    "memory-allocation",
+    "async",
+    "threading"
+  ],
+  "entrypoint": "SKILL.md"
+}

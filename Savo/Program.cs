@@ -1,0 +1,117 @@
+namespace Savo;
+
+public static class Program
+{
+    public static int Main(string[] args)
+    {
+        Out.Json = Cli.MentionsJson(args);
+
+        try
+        {
+            var opts = Cli.Parse(args);
+            Out.Json = opts.Json || Out.Json;
+
+            if (opts.Command == "help" || opts.Help)
+            {
+                PrintHelp(opts.Json);
+                return 0;
+            }
+
+            if (opts.Command == "version")
+            {
+                if (opts.Json)
+                    return Out.OkJson(new { version = Commands.Version });
+                Console.WriteLine($"savo {Commands.Version}");
+                return 0;
+            }
+
+            if (opts.Command != "self-install")
+                SelfInstall.EnsureInstalledOrHint(opts.Json);
+
+            return Commands.Dispatch(opts);
+        }
+        catch (UsageException ex)
+        {
+            if (Out.Json)
+                Console.WriteLine(Out.JsonOf(new { error = ex.Message }));
+            else
+            {
+                Console.Error.WriteLine($"error: {ex.Message}");
+                Console.Error.WriteLine("Run 'savo --help' for usage.");
+            }
+            return 1;
+        }
+        catch (SavoException ex)
+        {
+            return Out.Fail(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            return Out.Fail($"unexpected error: {ex.Message}");
+        }
+    }
+
+    private static void PrintHelp(bool json)
+    {
+        if (json)
+        {
+            Console.WriteLine(Out.JsonOf(new { version = Commands.Version, usage = HelpText.Text }));
+            return;
+        }
+        Console.WriteLine(HelpText.Text);
+    }
+}
+
+public static class HelpText
+{
+    public const string Text = """
+        savo — a package manager for LLM skills
+
+        Usage:
+          savo install <source>... [-g] [--mode git|http] [--branch <b>] [--revision <r>]
+          savo remove <skill-name-or-source>... [-g]
+          savo update [skill-name-or-source]... [-g]
+          savo rollback <skill-name> [revision] [-g]
+          savo list [-g|--project]
+          savo info <skill-name>
+          savo tags list
+          savo get-skills <tag-or-skill-name>...
+          savo read <skill-name> <path-inside-skill>
+          savo init
+          savo paths
+          savo self-install [directory]
+          savo --version
+
+        Sources:
+          github:user/repo          gitlab:user/repo        bitbucket:user/repo
+          url:https://example.com/skill.zip     (exact URL of a zip archive)
+          local:/path/to/skill                  (development)
+
+        Scopes:
+          (default)  install into the current project (.savo/skills + savo.json)
+          -g         install globally (~/.savo/skills)
+          Project skills take precedence over global skills with the same name.
+
+        Modes:
+          git   clone with git; keeps history, supports update/rollback (default for git hosts)
+          http  download a zip snapshot; no git history (default for url: sources)
+
+        Flags:
+          --json     machine-readable JSON output (recommended for LLMs)
+          --mode     git or http
+          --branch   branch to install / update to
+          --revision pin or move to a specific commit revision
+
+        Typical LLM workflow:
+          1. savo tags list --json
+          2. savo get-skills <relevant-tags> --json
+          3. savo read <skill-name> <path> --json     (load supporting files as needed)
+          4. Re-run the above whenever a new specialism becomes relevant.
+
+        Environment:
+          SAVO_HOME               override the global ~/.savo directory
+          SAVO_SKIP_SELF_INSTALL=1  never offer self-installation
+
+        Run 'savo self-install' once to put 'savo' on your PATH.
+        """;
+}
