@@ -17,57 +17,13 @@ the relevant skills with `get-skills`, and use `read` to pull in supporting
 files as the work progresses. Savo keeps specialist knowledge on disk, next
 to the project, instead of bloating a system prompt with all of it up front.
 
-## Building
-
-Requires the .NET 10 SDK.
-
-```bash
-dotnet build -c Release
-```
-
-For a distributable, self-contained single-file executable:
-
-```bash
-# Windows
-dotnet publish Savo/Savo.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish/win-x64
-
-# Linux
-dotnet publish Savo/Savo.csproj -c Release -r linux-x64 --self-contained -p:PublishSingleFile=true -o publish/linux-x64
-
-# macOS (Apple silicon)
-dotnet publish Savo/Savo.csproj -c Release -r osx-arm64 --self-contained -p:PublishSingleFile=true -o publish/osx-arm64
-```
-
-## NuGet.org
-
-Savo is also published to NuGet.org as a .NET tool. The tool package runs on
-the .NET 10 runtime, so it is not self-contained like the executables above:
+## Installation
 
 ```bash
 dotnet tool install --global Savo
-savo --version
 ```
 
-### Publishing with Trusted Publishing
-
-Publishing to NuGet.org uses Trusted Publishing (OIDC) through GitHub
-Actions (`.github/workflows/publish-nuget.yml`), so no long-lived NuGet API
-key is stored in the repository. One-time setup on NuGet.org: create a
-trusted publisher for GitHub Actions with these values:
-
-| Setting | Value |
-| --- | --- |
-| Repository owner | your GitHub owner |
-| Repository name | this repository |
-| Workflow file | `publish-nuget.yml` |
-| Environment | leave blank |
-
-If your NuGet.org username differs from your GitHub username, set a
-repository variable named `NUGET_ORG_USER` to your NuGet.org username.
-
-To publish, push a version tag such as `v0.2.0` (the tag number becomes the
-package version), or run the workflow manually from the Actions tab (which
-uses the version in `Savo/Savo.csproj`). The package embeds this README file.
+Requires the .NET 10 runtime.
 
 ## Self-installation
 
@@ -151,7 +107,7 @@ to stdout, errors to stderr, so the two never mix.
 | `local:/path/to/skill` | A directory on this machine (development) |
 
 A bare `https://…` URL is treated as `url:`, and a bare existing directory as
-`local:`. New providers slot into `Sources.cs` without touching the rest.
+`local:`.
 
 ### Install modes
 
@@ -230,25 +186,3 @@ Skills are untrusted third-party content. Savo treats them as data:
 - `read` refuses paths outside the skill directory.
 - Tools bundled inside a skill run only if/when a human or LLM explicitly
   invokes them, like any other file on disk.
-
-## Development
-
-The codebase is a single dependency-free C# console project. Layout:
-
-| File | Responsibility |
-| --- | --- |
-| `Program.cs` | Entry point, help/version, top-level error handling |
-| `Cli.cs` | Argument parsing and JSON output plumbing |
-| `Commands.cs` | Subcommand implementations |
-| `Sources.cs` | Package source parsing and per-provider URLs |
-| `Installers.cs` | Git / HTTP / local installation |
-| `Store.cs` | Skill enumeration and project-over-global resolution |
-| `Paths.cs` | Directory layout and manifest IO |
-| `Models.cs` | Manifest data types |
-| `Git.cs` | `git` subprocess wrapper |
-| `SelfInstall.cs` | Self-installation and PATH management |
-
-To verify a build end-to-end (install/list/tags/get-skills/read/update/
-rollback, git + HTTP + local modes, self-install), point `SAVO_HOME` at a
-scratch directory and drive the built executable against the `examples/`
-skills. No network is required except for live host tests.

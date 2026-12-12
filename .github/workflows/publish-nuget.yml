@@ -1,14 +1,8 @@
 # Publishes Savo to NuGet.org as a .NET tool using Trusted Publishing (OIDC).
-#
-# NuGet.org side (one-time setup): account -> Trusted Publishing -> GitHub Actions
-#   Repository owner: <your GitHub owner>
-#   Repository name:  <this repository>
-#   Workflow file:    publish-nuget.yml
-#   Environment:      (leave blank)
-#
-# Publishing is keyed to git tags: push a tag such as v0.2.0, or run this
-# workflow manually from the Actions tab (uses the version in Savo.csproj).
-# The package is installed with: dotnet tool install --global Savo
+# The repository secret NUGET_ORG_USER holds the NuGet.org username whose
+# trusted publishing policy covers this workflow (blank environment).
+# Push a v* tag to publish that version, or run manually to use the
+# version in Savo/Savo.csproj.
 name: Publish to NuGet
 
 on:
@@ -28,6 +22,14 @@ jobs:
       id-token: write # required for NuGet Trusted Publishing (OIDC token exchange)
       contents: read
     steps:
+      # First step: exchange the GitHub OIDC token for a short-lived NuGet
+      # API key. No long-lived NuGet API key is stored in this repository.
+      - name: Log in to NuGet.org (Trusted Publishing)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_ORG_USER }}
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -62,14 +64,6 @@ jobs:
         with:
           name: nuget-package
           path: artifacts/package/*.nupkg
-
-      # Exchanges the GitHub OIDC token for a short-lived NuGet API key.
-      # No long-lived NuGet API key secret is stored in this repository.
-      - name: Log in to NuGet.org (Trusted Publishing)
-        id: login
-        uses: NuGet/login@v1
-        with:
-          nuget-org-user: ${{ vars.NUGET_ORG_USER || github.actor }}
 
       - name: Push to NuGet.org
         shell: bash
