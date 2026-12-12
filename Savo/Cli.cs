@@ -10,6 +10,7 @@ public sealed class ParsedArgs
     public bool Json { get; set; }
     public bool Help { get; set; }
     public bool All { get; set; }
+    public bool Full { get; set; }
     public string? Mode { get; set; }
     public string? Branch { get; set; }
     public string? Revision { get; set; }
@@ -120,6 +121,7 @@ public static class Cli
             case "--project":
             case "-p": parsed.Project = true; return;
             case "--all": parsed.All = true; return;
+            case "--full": parsed.Full = true; return;
             case "--help":
             case "-h": parsed.Help = true; return;
             case "--version":

@@ -76,6 +76,7 @@ public static class HelpText
           savo info <skill-name>
           savo tags list
           savo get-skills <tag-or-skill-name>...
+          savo introduce [--full]                       introduce Savo into the conversation; tag/skill index for lookup (--full preloads all skills)
           savo read <skill-name> <path-inside-skill>
           savo init
           savo paths
@@ -103,10 +104,16 @@ public static class HelpText
           --revision pin or move to a specific commit revision
 
         Typical LLM workflow:
+          0. savo introduce --json                    (Savo greets you and hands over the tag index)
           1. savo tags list --json
           2. savo get-skills <relevant-tags> --json
           3. savo read <skill-name> <path> --json     (load supporting files as needed)
-          4. Re-run the above whenever a new specialism becomes relevant.
+          4. Keep looking skills up whenever a new specialism becomes relevant.
+
+        When a user says 'use Savo too' or asks you to run 'savo introduce',
+        run it, then use the steps above for the rest of the task. Paste the
+        output of 'savo introduce --full' into a prompt instead when you
+        cannot run commands yourself.
 
         Environment:
           SAVO_HOME               override the global ~/.savo directory

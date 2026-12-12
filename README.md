@@ -81,6 +81,7 @@ savo list --project                                  # project only
 savo info dotnet-performance
 savo tags list
 savo get-skills dotnet-performance csharp async
+savo introduce                                       # introduce Savo into the conversation
 savo read dotnet-performance instructions/allocations.md
 savo paths                                           # where everything lives
 savo self-install [directory]
@@ -168,6 +169,19 @@ resolves each token as a skill name first, then as a tag, and returns each
 matching skill once, with its entrypoint content inline plus an inventory of
 supporting files (with contents in JSON mode). `savo read <skill> <path>`
 loads any single supporting file later, when the work actually needs it.
+
+### Introducing Savo into the conversation
+
+When a user says "use Savo too" or asks the LLM to run `savo introduce`,
+Savo introduces itself: it greets the LLM as the skill lookup system for the
+task, explains that it can supply specialist skills for the user's goal, and
+hands over the available tags and skill index. No skill content is loaded at
+that point. The LLM then figures out what skills are necessary from the tags
+and looks them up on demand with `savo get-skills <tag>...` and
+`savo read <skill-name> <path>`, coming back to Savo whenever a new
+specialism becomes relevant. The user does not need to know any skill names
+or tags. Add `--json` for a structured version, or `--full` to preload every
+skill inline instead, for LLMs that cannot run commands themselves.
 
 ## Configuration
 

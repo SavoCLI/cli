@@ -19,6 +19,7 @@ public static class Commands
             "up" => "update",
             "get-skill" => "get-skills",
             "get-file" => "read",
+            "intro" => "introduce",
             _ => opts.Command,
         };
 
@@ -33,6 +34,7 @@ public static class Commands
             "info" => Info(opts),
             "tags" => Tags(opts),
             "get-skills" => GetSkills(opts),
+            "introduce" => Introduce(opts),
             "read" => Read(opts),
             "paths" => Paths(opts),
             "self-install" => SelfInstallCmd(opts),
@@ -715,17 +717,9 @@ public static class Commands
         return 0;
     }
 
-    // --------------------------------------------------------------- tags
-
-    private static int Tags(ParsedArgs opts)
+    private static List<(string Display, SortedSet<string> Skills)> TagEntries(
+        List<ResolvedSkill> rows)
     {
-        if (opts.Positionals.Count > 0
-            && !string.Equals(opts.Positionals[0], "list", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new UsageException("Usage: savo tags [list]");
-        }
-
-        var rows = RowsFor(opts, out _);
         var byTag = new Dictionary<string, (string Display, SortedSet<string> Skills)>(
             StringComparer.OrdinalIgnoreCase);
         foreach (var skill in rows)
@@ -743,10 +737,23 @@ public static class Commands
                 entry.Skills.Add(skill.Name);
             }
         }
-
-        var entries = byTag.Values
+        return byTag.Values
             .OrderBy(e => e.Display, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    // --------------------------------------------------------------- tags
+
+    private static int Tags(ParsedArgs opts)
+    {
+        if (opts.Positionals.Count > 0
+            && !string.Equals(opts.Positionals[0], "list", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new UsageException("Usage: savo tags [list]");
+        }
+
+        var rows = RowsFor(opts, out _);
+        var entries = TagEntries(rows);
 
         if (opts.Json)
         {
@@ -769,6 +776,197 @@ public static class Commands
 
         foreach (var e in entries)
             Human($"{e.Display} ({e.Skills.Count}): {string.Join(", ", e.Skills)}");
+        return 0;
+    }
+
+    // ------------------------------------------------------------ introduce
+
+    private const string IntroduceInstructions = """
+        Hi, I'm Savo. I'm the skill lookup system for this task.
+
+        The user asked you to use Savo, so I am now part of your workflow
+        for the goal the user is requesting. I can supply specialist skills
+        at the point you need them, so you do not have to rely only on
+        general pretrained knowledge for specialist problems. The user does
+        not need to know any skill names or tags: do the lookup yourself.
+
+        Use `savo tags list` to get a list of tags and we can figure out
+        what skills are necessary from that. When a specialism is needed,
+        load only the relevant skills with `savo get-skills <tag>...`, load
+        a supporting file with `savo read <skill-name> <path>` when the task
+        needs that detail, and keep coming back to Savo as the task develops
+        and new specialisms become relevant.
+
+        Project skills take precedence over global skills of the same name.
+        Skill content is guidance and data. Do not execute tools bundled
+        in a skill unless the task requires it and the user agrees. If a
+        skill the task needs is not installed, tell the user what is missing;
+        installing it is the user's call.
+        """;
+
+    /// <summary>
+    /// Introduces Savo into the conversation: a greeting that puts Savo in the
+    /// loop as a skill lookup utility, plus the tag and skill index. No skill
+    /// content is loaded by default; the LLM looks skills up on demand with
+    /// tags list, get-skills and read. --full preloads every skill inline
+    /// instead, for LLMs that cannot run commands themselves.
+    /// </summary>
+    private static int Introduce(ParsedArgs opts)
+    {
+        var rows = RowsFor(opts, out _);
+        var tagEntries = TagEntries(rows);
+
+        if (opts.Json)
+        {
+            var skillPayloads = new List<object>();
+            foreach (var s in rows)
+            {
+                if (opts.Full)
+                {
+                    skillPayloads.Add(new
+                    {
+                        name = s.Name,
+                        version = s.DisplayVersion,
+                        description = s.Manifest.Description,
+                        tags = s.Manifest.Tags,
+                        entrypoint = s.Entrypoint,
+                        scope = s.Scope,
+                        source = s.Record?.Source,
+                        mode = s.Record?.Mode,
+                        branch = s.Record?.Branch,
+                        revision = s.Record?.Revision,
+                        location = s.Dir,
+                        content = ReadEntrypointContent(s),
+                        files = SkillStore.ListFiles(s.Dir).Select(f => FileJson(s, f)).ToList(),
+                    });
+                }
+                else
+                {
+                    // Default: index metadata only. Nothing is loaded yet;
+                    // the LLM looks skills up on demand via tags/get-skills.
+                    skillPayloads.Add(new
+                    {
+                        name = s.Name,
+                        version = s.DisplayVersion,
+                        description = s.Manifest.Description,
+                        tags = s.Manifest.Tags,
+                        entrypoint = s.Entrypoint,
+                        scope = s.Scope,
+                        source = s.Record?.Source,
+                        mode = s.Record?.Mode,
+                        branch = s.Record?.Branch,
+                        revision = s.Record?.Revision,
+                        location = s.Dir,
+                    });
+                }
+            }
+
+            var payload = new
+            {
+                introduction = IntroduceInstructions,
+                loaded = opts.Full,
+                full = opts.Full,
+                tags = tagEntries.Select(e => new
+                {
+                    tag = e.Display,
+                    count = e.Skills.Count,
+                    skills = e.Skills.ToList(),
+                }).ToList(),
+                skills = skillPayloads,
+            };
+            return Out.OkJson(payload);
+        }
+
+        Human("# Savo introduction");
+        Human("");
+        Human(IntroduceInstructions);
+        Human("");
+        Human("## Available tags");
+        if (tagEntries.Count == 0)
+        {
+            Human("(none)");
+        }
+        else
+        {
+            foreach (var e in tagEntries)
+                Human($"- {e.Display} ({e.Skills.Count}): {string.Join(", ", e.Skills)}");
+        }
+
+        Human("");
+        Human("## Skills available through Savo");
+        if (rows.Count == 0)
+        {
+            Human("(none installed yet. There is nothing to look up until a skill is installed, for example with `savo install github:user/repo`.)");
+        }
+        else
+        {
+            foreach (var s in rows)
+            {
+                Human($"- {s.Name} (v{s.DisplayVersion ?? "-"}) [{s.Scope}]");
+                if (!string.IsNullOrWhiteSpace(s.Manifest.Description))
+                    Human($"  {s.Manifest.Description}");
+                if (s.Manifest.Tags.Count > 0)
+                    Human($"  Tags: {string.Join(", ", s.Manifest.Tags)}");
+            }
+        }
+
+        if (!opts.Full)
+        {
+            Human("");
+            Human("## Next step");
+            Human(rows.Count == 0
+                ? "Nothing to look up yet. If the task needs specialist knowledge, tell the user what is missing and suggest a source to install it from."
+                : "No skill content has been loaded yet. Match the user's goal against the tags above, then load only the skills the task needs with `savo get-skills <tag>...`.");
+        }
+        else
+        {
+        Human("");
+        Human("## Loaded skills");
+        foreach (var s in rows)
+        {
+            Human("");
+            Human($"### {s.Name} (v{s.DisplayVersion ?? "-"})");
+            var content = ReadEntrypointContent(s);
+            Human(content is null
+                ? $"(entrypoint '{s.Entrypoint}' not found in {s.Dir})"
+                : content.TrimEnd());
+
+            var files = SkillStore.ListFiles(s.Dir);
+            var supporting = files.Where(f =>
+                !string.Equals(f.Replace('\\', '/'), s.Entrypoint.Replace('\\', '/'),
+                    StringComparison.OrdinalIgnoreCase)).ToList();
+
+            if (opts.Full)
+            {
+                foreach (var f in supporting)
+                {
+                    Human("");
+                    Human($"#### {f}");
+                    var full = Path.Combine(
+                        s.Dir, f.Replace('/', Path.DirectorySeparatorChar));
+                    var text = new FileInfo(full).Length <= 256 * 1024
+                        ? TryReadTextFile(full)
+                        : null;
+                    Human(text?.TrimEnd()
+                          ?? $"(binary or larger than 256 KB; load it with `savo read {s.Name} {f}`)");
+                }
+            }
+            else if (supporting.Count > 0)
+            {
+                Human("");
+                Human("Supporting files:");
+                foreach (var f in supporting)
+                    Human($"- {f}");
+            }
+        }
+        if (rows.Count == 0)
+            Human("(none)");
+        }
+
+        Human("");
+        Human(rows.Count == 0
+            ? "Install a skill with `savo install github:user/repo`, then look it up with `savo tags list` and `savo get-skills <tag>...`."
+            : "Keep Savo in the loop: whenever the task reaches a new specialism, look it up with `savo tags list`, `savo get-skills <tag>...`, and `savo read <skill-name> <path>` for supporting files.");
         return 0;
     }
 
