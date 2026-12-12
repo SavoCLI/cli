@@ -82,6 +82,7 @@ savo info dotnet-performance
 savo tags list
 savo get-skills dotnet-performance csharp async
 savo introduce                                       # introduce Savo into the conversation
+savo stage research                                  # enter a lifecycle stage
 savo read dotnet-performance instructions/allocations.md
 savo paths                                           # where everything lives
 savo self-install [directory]
@@ -182,6 +183,49 @@ and looks them up on demand with `savo get-skills <tag>...` and
 specialism becomes relevant. The user does not need to know any skill names
 or tags. Add `--json` for a structured version, or `--full` to preload every
 skill inline instead, for LLMs that cannot run commands themselves.
+
+### Lifecycle stages
+
+Savo can organise a task into physical stages, so the LLM always knows what
+phase it is in and what to do next:
+
+```text
+research -> confirm -> execute -> quality-control -> review
+```
+
+`savo stage` lists the stages. `savo stage <name>` enters one: it states the
+stage purpose, what to do now, any reminders your project has defined for
+that stage, the skills configured for that stage loaded inline, the checks
+that must pass before moving on, and the next stage to run. Aliases include
+`qc` for quality-control and `final-review` for review. With no skills
+installed the guidance still applies and the stage tells the LLM to look
+skills up by tag as the task requires.
+
+Projects define their own stages, or change the built-in ones, in `savo.json`
+under `"stages"`. A stage definition only needs the fields it sets: anything
+left out keeps the built-in value of the stage it overrides. Reminders are
+entirely up to the project; Savo ships the stage workflow only and no
+reminders of its own. For example, a project that wants a performance pass
+between execution and quality control can add:
+
+```json
+"stages": {
+  "performance": {
+    "title": "Performance pass",
+    "next": "quality-control",
+    "tags": ["performance", "memory-allocation"],
+    "skills": ["dotnet-performance"],
+    "instructions": ["Measure before changing anything, then measure again afterwards."],
+    "reminders": ["Put whatever your project wants repeated here."],
+    "checks": ["Before and after measurements are recorded."]
+  },
+  "execute": { "next": "performance" }
+}
+```
+
+Stage fields: `title`, `description`, `next`, `tags` (skills to load by tag),
+`skills` (skill names or tags to load, like `get-skills` tokens),
+`instructions`, `reminders`, `checks`, and `aliases`.
 
 ## Configuration
 

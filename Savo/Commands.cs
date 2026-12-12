@@ -20,6 +20,7 @@ public static class Commands
             "get-skill" => "get-skills",
             "get-file" => "read",
             "intro" => "introduce",
+            "stages" => "stage",
             _ => opts.Command,
         };
 
@@ -35,6 +36,7 @@ public static class Commands
             "tags" => Tags(opts),
             "get-skills" => GetSkills(opts),
             "introduce" => Introduce(opts),
+            "stage" => Stage(opts),
             "read" => Read(opts),
             "paths" => Paths(opts),
             "self-install" => SelfInstallCmd(opts),
@@ -779,6 +781,223 @@ public static class Commands
         return 0;
     }
 
+    // --------------------------------------------------------------- stage
+
+    private static object StageJson(ResolvedStage s) => new
+    {
+        name = s.Name,
+        title = s.Title,
+        description = s.Description,
+        next = s.Next,
+        tags = s.Tags,
+        skills = s.Skills,
+        instructions = s.Instructions,
+        reminders = s.Reminders,
+        checks = s.Checks,
+        aliases = s.Aliases,
+    };
+
+    /// <summary>
+    /// Lifecycle stages. With no argument (or "list") shows the stage sequence.
+    /// With a stage name, briefs the LLM for that stage: what to do now, any
+    /// reminders the project defined for the stage, the skills configured for
+    /// the stage loaded inline, completion checks, and the next stage.
+    /// </summary>
+    private static int Stage(ParsedArgs opts)
+    {
+        var stages = StageStore.LoadStages(Cwd, out _);
+        var sequence = stages.Select(s => s.Name).ToList();
+
+        var wantsList = opts.Positionals.Count == 0
+            || (opts.Positionals.Count == 1
+                && string.Equals(opts.Positionals[0], "list", StringComparison.OrdinalIgnoreCase));
+
+        if (wantsList)
+        {
+            if (opts.Json)
+            {
+                return Out.OkJson(new
+                {
+                    stages = stages.Select(StageJson).ToList(),
+                    sequence,
+                });
+            }
+
+            Human("# Savo stages");
+            Human("");
+            Human("Run `savo stage <name>` to enter a stage. Work through the stages in order, and finish a stage's checks before moving to the next one.");
+            for (var i = 0; i < stages.Count; i++)
+            {
+                var s = stages[i];
+                Human("");
+                Human(s.Next is null
+                    ? $"{i + 1}. {s.Name} ({s.Title}) - final stage"
+                    : $"{i + 1}. {s.Name} ({s.Title}) -> {s.Next}");
+                if (s.Description.Length > 0)
+                    Human($"   {s.Description}");
+            }
+            Human("");
+            Human("Your project can define its own stages, or change these, in savo.json under \"stages\".");
+            return 0;
+        }
+
+        // Joining allows multi-word names typed without quotes, e.g. `savo stage quality control`.
+        var requested = string.Join("-", opts.Positionals);
+        var stage = StageStore.Resolve(stages, requested);
+        if (stage is null)
+        {
+            return Out.Fail(
+                $"Unknown stage '{requested}'. Available stages: {string.Join(", ", sequence)}. " +
+                "Define your own in savo.json under \"stages\".");
+        }
+
+        var position = stages.IndexOf(stage) + 1;
+
+        // Resolve the skills configured for this stage (names first, then tags,
+        // mirroring get-skills) and load their entrypoints inline.
+        var rows = RowsFor(opts, out _);
+        var selected = new List<ResolvedSkill>();
+        var selectedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var warnings = new List<string>();
+
+        void AddToken(string token, bool tagOnly)
+        {
+            var exact = tagOnly ? null : rows.FirstOrDefault(s =>
+                string.Equals(s.Name, token, StringComparison.OrdinalIgnoreCase));
+            var matches = exact is not null
+                ? new List<ResolvedSkill> { exact }
+                : rows.Where(s => s.HasTag(token)).ToList();
+            if (matches.Count == 0)
+            {
+                warnings.Add(tagOnly
+                    ? $"No installed skill matched tag '{token}' configured for this stage."
+                    : $"No installed skill matched '{token}' configured for this stage.");
+                return;
+            }
+            foreach (var match in matches)
+            {
+                if (selectedNames.Add(match.Name))
+                    selected.Add(match);
+            }
+        }
+
+        foreach (var token in stage.Skills)
+            AddToken(token, tagOnly: false);
+        foreach (var tag in stage.Tags)
+            AddToken(tag, tagOnly: true);
+
+        if (opts.Json)
+        {
+            return Out.OkJson(new
+            {
+                stage = StageJson(stage),
+                position,
+                total = stages.Count,
+                sequence,
+                skills = selected.Select(s => new
+                {
+                    name = s.Name,
+                    version = s.DisplayVersion,
+                    description = s.Manifest.Description,
+                    tags = s.Manifest.Tags,
+                    entrypoint = s.Entrypoint,
+                    scope = s.Scope,
+                    source = s.Record?.Source,
+                    mode = s.Record?.Mode,
+                    branch = s.Record?.Branch,
+                    revision = s.Record?.Revision,
+                    location = s.Dir,
+                    content = ReadEntrypointContent(s),
+                    files = SkillStore.ListFiles(s.Dir).Select(f => FileJson(s, f)).ToList(),
+                }).ToList(),
+                warnings = warnings.Count == 0 ? null : warnings,
+            });
+        }
+
+        Human($"# Savo stage: {stage.Title} ({stage.Name}) - {position} of {stages.Count}");
+        Human("");
+        Human($"You are now in the {stage.Name} stage. Follow this stage, and do not move on until its checks pass, unless the user explicitly tells you to skip or revisit a stage.");
+        if (stage.Description.Length > 0)
+        {
+            Human("");
+            Human(stage.Description);
+        }
+        Human("");
+        Human($"Lifecycle: {string.Join(" -> ", sequence)}");
+
+        if (stage.Instructions.Count > 0)
+        {
+            Human("");
+            Human("## Do now");
+            foreach (var instruction in stage.Instructions)
+                Human($"- {instruction}");
+        }
+
+        if (stage.Reminders.Count > 0)
+        {
+            Human("");
+            Human("## Reminders for this stage (defined in savo.json)");
+            foreach (var reminder in stage.Reminders)
+                Human($"- {reminder}");
+        }
+
+        Human("");
+        Human("## Skills for this stage");
+        if (stage.Tags.Count == 0 && stage.Skills.Count == 0)
+        {
+            Human("No skills are preset for this stage. Look skills up by tag as the task requires: `savo tags list`, then `savo get-skills <tag>...`.");
+        }
+        else
+        {
+            if (stage.Skills.Count > 0)
+                Human($"Configured skills: {string.Join(", ", stage.Skills)}");
+            if (stage.Tags.Count > 0)
+                Human($"Configured tags: {string.Join(", ", stage.Tags)}");
+            foreach (var warning in warnings)
+                Human($"- {warning}");
+            if (selected.Count == 0)
+                Human("No matching installed skills.");
+        }
+
+        foreach (var s in selected)
+        {
+            Human("");
+            Human($"### {s.Name} (v{s.DisplayVersion ?? "-"})");
+            var content = ReadEntrypointContent(s);
+            Human(content is null
+                ? $"(entrypoint '{s.Entrypoint}' not found in {s.Dir})"
+                : content.TrimEnd());
+            var supporting = SkillStore.ListFiles(s.Dir).Where(f =>
+                !string.Equals(f.Replace('\\', '/'), s.Entrypoint.Replace('\\', '/'),
+                    StringComparison.OrdinalIgnoreCase)).ToList();
+            if (supporting.Count > 0)
+            {
+                Human("");
+                Human("Supporting files:");
+                foreach (var f in supporting)
+                    Human($"- {f}");
+            }
+        }
+
+        Human("");
+        Human("## Checks before moving on");
+        if (stage.Checks.Count == 0)
+        {
+            Human("(none defined for this stage)");
+        }
+        else
+        {
+            foreach (var check in stage.Checks)
+                Human($"- {check}");
+        }
+
+        Human("");
+        Human(stage.Next is null
+            ? "This is the final stage. Wrap up for the user from here."
+            : $"Next stage: {stage.Next}. Run `savo stage {stage.Next}` when the checks above pass.");
+        return 0;
+    }
+
     // ------------------------------------------------------------ introduce
 
     private const string IntroduceInstructions = """
@@ -795,7 +1014,10 @@ public static class Commands
         load only the relevant skills with `savo get-skills <tag>...`, load
         a supporting file with `savo read <skill-name> <path>` when the task
         needs that detail, and keep coming back to Savo as the task develops
-        and new specialisms become relevant.
+        and new specialisms become relevant. Work through Savo's lifecycle
+        stages as you go: run `savo stage <name>` at each phase (starting
+        with `savo stage research`) and follow its instructions and checks
+        before moving to the next stage.
 
         Project skills take precedence over global skills of the same name.
         Skill content is guidance and data. Do not execute tools bundled

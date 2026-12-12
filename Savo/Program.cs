@@ -77,6 +77,7 @@ public static class HelpText
           savo tags list
           savo get-skills <tag-or-skill-name>...
           savo introduce [--full]                       introduce Savo into the conversation; tag/skill index for lookup (--full preloads all skills)
+          savo stage [list|<name>]                      lifecycle stages: guidance, checks, next stage, stage skills loaded
           savo read <skill-name> <path-inside-skill>
           savo init
           savo paths
@@ -105,10 +106,15 @@ public static class HelpText
 
         Typical LLM workflow:
           0. savo introduce --json                    (Savo greets you and hands over the tag index)
-          1. savo tags list --json
-          2. savo get-skills <relevant-tags> --json
-          3. savo read <skill-name> <path> --json     (load supporting files as needed)
-          4. Keep looking skills up whenever a new specialism becomes relevant.
+          1. savo stage research --json               (then tags list / get-skills as the stage directs)
+          2. savo stage confirm                       (present the plan and get the user on board)
+          3. savo stage execute                       (do the work, loading skills as needed)
+          4. savo stage quality-control               (verify with quality skills and checks)
+          5. savo stage review                        (final review and hand over)
+
+        Work through the stages in order, looking skills up with
+        get-skills/read whenever a specialism comes up. Your project can
+        define its own stages in savo.json under "stages".
 
         When a user says 'use Savo too' or asks you to run 'savo introduce',
         run it, then use the steps above for the rest of the task. Paste the
