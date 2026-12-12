@@ -58,7 +58,9 @@ records everything needed to reproduce the skill environment: skill name,
 exact source, install mode, branch, revision.
 
 Project skills take precedence over global skills with the same name.
-Global installs never modify a project's `savo.json`.
+Global installs never modify a project's `savo.json`. Commands look upward
+from the current directory for the nearest `savo.json`; a project install
+that finds none creates one in the current directory.
 
 ## Commands
 
@@ -78,18 +80,33 @@ savo rollback dotnet-performance <revision>
 savo list                                            # effective view (project over global)
 savo list -g                                         # global only
 savo list --project                                  # project only
-savo info dotnet-performance
+savo info dotnet-performance                         # or a full source string
 savo tags list
 savo get-skills dotnet-performance csharp async
 savo introduce                                       # introduce Savo into the conversation
+savo introduce --full                                # preload every skill inline
+savo stage                                           # list lifecycle stages
+savo stage list
 savo stage research                                  # enter a lifecycle stage
 savo read dotnet-performance instructions/allocations.md
 savo paths                                           # where everything lives
 savo self-install [directory]
+savo --help
 savo --version
 ```
 
-Aliases: `rm`, `ls`, `up`, `get-skill`, `get-file`.
+Aliases: `rm`, `ls`, `up`, `get-skill`, `get-file`, `intro`, `stages`.
+
+`install`, `remove` and `update` accept several sources or names in one
+call. Read commands (`list`, `info`, `tags`, `get-skills`, `read`,
+`introduce`, `stage`) accept `-g`/`--global` or `-p`/`--project` to restrict
+the scope; the default is the effective merged view. Value flags accept the
+`--mode=http` form, `--revision` also takes `--ref`/`--rev`, short flags
+combine (`-gp` works), and `-h`/`-v` are the short forms of `--help` and
+`--version`.
+
+`savo update` with no names updates the project skills (the global skills
+when outside a project); add `-g` or `--project` to force one scope.
 
 ### Machine-readable output
 
@@ -105,7 +122,7 @@ to stdout, errors to stderr, so the two never mix.
 | `github:user/repo` | GitHub repository |
 | `gitlab:user/repo` | GitLab repository (subgroups allowed) |
 | `bitbucket:user/repo` | Bitbucket repository |
-| `url:https://example.com/skill.zip` | Exact URL of a `.zip` archive, used verbatim and never reconstructed |
+| `url:https://example.com/skill.zip` | Exact URL of a `.zip` archive, used verbatim and never reconstructed (`file://` reads a local zip) |
 | `local:/path/to/skill` | A directory on this machine (development) |
 
 A bare `https://…` URL is treated as `url:`, and a bare existing directory as
@@ -117,14 +134,19 @@ A bare `https://…` URL is treated as `url:`, and a bare existing directory as
 `.git`, so you can see exactly which revision is installed (`info`, `list`),
 update to newer revisions, roll back to the previous one, and pin to a
 branch or commit. Updates that would move a pinned skill are skipped unless
-you pass `--revision` / `--branch`.
+you pass `--revision` / `--branch`. `savo rollback` needs a git-mode install:
+with no revision it returns to the revision from before the last update, and
+with one it checks out that revision.
 
 **HTTP mode** (default for `url:`) downloads a zip snapshot (for git hosts,
-the host's archive endpoint) with no cloning and no history. Updating simply
+the host's archive endpoint, using the `main` branch unless `--branch` or
+`--revision` says otherwise) with no cloning and no history. Updating simply
 re-downloads the latest snapshot. Use it when you don't need history, or when
 `git` isn't available.
 
 **Local mode** copies a directory snapshot; used for `local:` sources.
+`--mode git` also works for `url:` and `local:` sources, cloning the URL or
+path directly.
 
 ## Skill packages
 
@@ -140,6 +162,10 @@ A skill is a **directory**, not a single file. It must contain a
   "entrypoint": "SKILL.md"
 }
 ```
+
+`name` may be omitted, in which case the directory or repository name is
+used; `version`, `description` and `tags` are optional, and `entrypoint`
+defaults to `SKILL.md`.
 
 Everything else is up to the author: instructions, references, examples,
 tools, assets:
@@ -181,8 +207,10 @@ that point. The LLM then figures out what skills are necessary from the tags
 and looks them up on demand with `savo get-skills <tag>...` and
 `savo read <skill-name> <path>`, coming back to Savo whenever a new
 specialism becomes relevant. The user does not need to know any skill names
-or tags. Add `--json` for a structured version, or `--full` to preload every
-skill inline instead, for LLMs that cannot run commands themselves.
+or tags. Add `--json` for a structured version (its `loaded` and `full`
+flags say whether anything was preloaded), or `--full` to preload every
+skill inline instead, for LLMs that cannot run commands themselves. Like
+other read commands it respects `-g`/`--project` scoping.
 
 ### Lifecycle stages
 
@@ -193,13 +221,17 @@ phase it is in and what to do next:
 research -> confirm -> execute -> quality-control -> review
 ```
 
-`savo stage` lists the stages. `savo stage <name>` enters one: it states the
-stage purpose, what to do now, any reminders your project has defined for
-that stage, the skills configured for that stage loaded inline, the checks
-that must pass before moving on, and the next stage to run. Aliases include
+`savo stage` or `savo stage list` lists the stages. `savo stage <name>`
+enters one: it states the stage purpose, what to do now, any reminders your
+project has defined for that stage, the skills configured for that stage
+loaded inline, the checks that must pass before moving on, and the next
+stage to run. Add `--json` for the structured stage definition plus the
+loaded skills. Stage names ignore case, spaces and underscores, so
+`quality control` works as well as `quality-control`, and aliases include
 `qc` for quality-control and `final-review` for review. With no skills
 installed the guidance still applies and the stage tells the LLM to look
-skills up by tag as the task requires.
+skills up by tag as the task requires. Stages are read from the current
+project's `savo.json`; outside a project only the built-in stages apply.
 
 Projects define their own stages, or change the built-in ones, in `savo.json`
 under `"stages"`. A stage definition only needs the fields it sets: anything
