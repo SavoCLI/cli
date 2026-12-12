@@ -10,6 +10,10 @@ public sealed class ParsedArgs
     public bool Json { get; set; }
     public bool Help { get; set; }
     public bool Full { get; set; }
+    public bool Install { get; set; }
+    public bool InstalledOnly { get; set; }
+    public string? Runtime { get; set; }
+    public string? Pack { get; set; }
     public string? Mode { get; set; }
     public string? Branch { get; set; }
     public string? Revision { get; set; }
@@ -74,7 +78,7 @@ public static class Cli
                     inlineValue = token[(eq + 1)..];
                 }
 
-                if (name is "--mode" or "--branch" or "--revision" or "--ref" or "--rev")
+                if (name is "--mode" or "--branch" or "--revision" or "--ref" or "--rev" or "--runtime" or "--pack")
                 {
                     var value = inlineValue;
                     if (value is null)
@@ -101,6 +105,8 @@ public static class Cli
     {
         switch (name)
         {
+            case "--runtime": parsed.Runtime = value; break;
+            case "--pack": parsed.Pack = value; break;
             case "--mode": parsed.Mode = value; break;
             case "--branch": parsed.Branch = value; break;
             case "--revision":
@@ -120,6 +126,9 @@ public static class Cli
             case "--project":
             case "-p": parsed.Project = true; return;
             case "--full": parsed.Full = true; return;
+            case "--install": parsed.Install = true; return;
+            case "--installed-only":
+            case "--installed": parsed.InstalledOnly = true; return;
             case "--help":
             case "-h": parsed.Help = true; return;
             case "--version":

@@ -21,6 +21,7 @@ public static class Commands
             "get-file" => "read",
             "intro" => "introduce",
             "stages" => "stage",
+            "skill" => "skills",
             _ => opts.Command,
         };
 
@@ -37,6 +38,7 @@ public static class Commands
             "get-skills" => GetSkills(opts),
             "introduce" => Introduce(opts),
             "stage" => Stage(opts),
+            "skills" => SkillsCommand(opts),
             "read" => Read(opts),
             "paths" => Paths(opts),
             "self-install" => SelfInstallCmd(opts),
@@ -1374,6 +1376,218 @@ public static class Commands
         if (!text.EndsWith('\n'))
             Console.Out.Write("\n");
         return 0;
+    }
+
+    // --------------------------------------------------------------- skills
+
+    /// <summary>
+    /// `savo skills fetch remote` lists the public repositories under the
+    /// SavoCLI GitHub organization. Repository names follow
+    /// `[runtime]-[pack]` (dotnet-performance, ecma-three-js, ...), so
+    /// `--runtime dotnet` / `--pack react` and positional filters narrow
+    /// the list. With `--install` and exactly one match, the repository
+    /// is installed through the normal installer.
+    /// </summary>
+    private static int SkillsCommand(ParsedArgs opts)
+    {
+        var tokens = opts.Positionals.ToList();
+        if (tokens.Count > 0 && string.Equals(tokens[0], "fetch", StringComparison.OrdinalIgnoreCase))
+            tokens.RemoveAt(0);
+        if (tokens.Count > 0 && string.Equals(tokens[0], "remote", StringComparison.OrdinalIgnoreCase))
+            tokens.RemoveAt(0);
+        else if (tokens.Count > 0 && string.Equals(tokens[0], "list", StringComparison.OrdinalIgnoreCase))
+            tokens.RemoveAt(0);
+
+        var repos = GitHubOrgClient.ListOrganizationRepos("SavoCLI");
+        var installedScopes = InstalledRepoScopes(opts);
+
+        string? exactRepo = null;
+        var runtimeFilters = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(opts.Runtime))
+            runtimeFilters.Add(opts.Runtime.Trim().Trim('-').ToLowerInvariant());
+        var textFilters = new List<string>();
+
+        foreach (var token in tokens)
+        {
+            var value = token.Trim().ToLowerInvariant();
+            if (value.Length == 0)
+                continue;
+            if (exactRepo is null && repos.Any(r => string.Equals(r.Name, value, StringComparison.OrdinalIgnoreCase)))
+                exactRepo = value;
+            else if (repos.Any(r => string.Equals(r.Runtime, value, StringComparison.OrdinalIgnoreCase)))
+                runtimeFilters.Add(value);
+            else
+                textFilters.Add(value);
+        }
+
+        var packFilter = opts.Pack?.Trim().ToLowerInvariant();
+        var filtered = repos.Where(repo =>
+        {
+            var name = repo.Name.ToLowerInvariant();
+            if (exactRepo is not null && name != exactRepo)
+                return false;
+            if (!runtimeFilters.All(runtime =>
+                    string.Equals(repo.Runtime, runtime, StringComparison.OrdinalIgnoreCase)))
+                return false;
+            if (!string.IsNullOrEmpty(packFilter)
+                && !string.Equals(repo.Pack, packFilter, StringComparison.OrdinalIgnoreCase)
+                && !repo.Pack.Contains(packFilter, StringComparison.OrdinalIgnoreCase)
+                && !name.Contains(packFilter, StringComparison.OrdinalIgnoreCase))
+                return false;
+            foreach (var text in textFilters)
+            {
+                var matches = name.Contains(text, StringComparison.OrdinalIgnoreCase)
+                    || repo.Pack.Contains(text, StringComparison.OrdinalIgnoreCase)
+                    || repo.Runtime.Contains(text, StringComparison.OrdinalIgnoreCase)
+                    || (repo.Description?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false);
+                if (!matches)
+                    return false;
+            }
+            if (opts.InstalledOnly && !installedScopes.ContainsKey(name))
+                return false;
+            return true;
+        })
+        .OrderBy(r => r.Runtime, StringComparer.OrdinalIgnoreCase)
+        .ThenBy(r => r.Pack, StringComparer.OrdinalIgnoreCase)
+        .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
+        if (opts.Install)
+        {
+            if (filtered.Count != 1)
+            {
+                var names = filtered.Count == 0 ? "(none)" : string.Join(", ", filtered.Select(r => r.Name));
+                return Out.Fail(
+                    $"--install needs exactly one matching repository, found {filtered.Count}: {names}. " +
+                    "Narrow with --runtime/--pack or name the repository, e.g. " +
+                    "`savo skills fetch remote dotnet-performance --install`.");
+            }
+
+            var repo = filtered[0];
+            if (repo.Archived)
+                return Out.Fail($"Repository {repo.Name} is archived and cannot be installed.");
+
+            var source = $"github:SavoCLI/{repo.Name}";
+            if (!opts.Json)
+                Human($"Installing {source}...");
+            var installOpts = new ParsedArgs
+            {
+                Command = "install",
+                Global = opts.Global,
+                Project = opts.Project,
+                Json = opts.Json,
+                Mode = opts.Mode,
+                Branch = opts.Branch,
+                Revision = opts.Revision,
+            };
+            installOpts.Positionals.Add(source);
+            return Install(installOpts);
+        }
+
+        if (opts.Json)
+        {
+            return Out.OkJson(new
+            {
+                organization = "SavoCLI",
+                filters = new
+                {
+                    runtime = opts.Runtime,
+                    pack = opts.Pack,
+                    query = tokens.Count == 0 ? null : tokens,
+                    installedOnly = opts.InstalledOnly,
+                },
+                repositories = filtered.Select(r => new
+                {
+                    name = r.Name,
+                    runtime = r.Runtime,
+                    pack = r.Pack,
+                    description = r.Description,
+                    url = r.Url,
+                    defaultBranch = r.DefaultBranch,
+                    updatedAt = r.UpdatedAt,
+                    stars = r.Stars,
+                    archived = r.Archived,
+                    fork = r.Fork,
+                    installed = installedScopes.TryGetValue(r.Name.ToLowerInvariant(), out var scopes)
+                        ? scopes
+                        : new List<string>(),
+                }).ToList(),
+            });
+        }
+
+        if (filtered.Count == 0)
+        {
+            Human("No repositories matched your filters under SavoCLI.");
+            Human("Try `savo skills fetch remote` with no filters, or a different --runtime/--pack.");
+            return 0;
+        }
+
+        Human($"Remote repositories under SavoCLI ({filtered.Count}):");
+        Human("");
+        foreach (var repo in filtered)
+        {
+            var scopes = installedScopes.TryGetValue(repo.Name.ToLowerInvariant(), out var found)
+                ? found
+                : new List<string>();
+            var status = scopes.Count > 0 ? $"installed ({string.Join(", ", scopes)})" : "-";
+            var description = string.IsNullOrWhiteSpace(repo.Description) ? "" : repo.Description.Trim();
+            if (description.Length > 72)
+                description = description[..72] + "...";
+            var markers = (repo.Archived ? " [archived]" : "") + (repo.Fork ? " [fork]" : "");
+            Human($"{repo.Name,-28} [{repo.Runtime}/{repo.Pack}]  {status,-24} {description}{markers}");
+        }
+        Human("");
+        Human("Install one with: savo install github:SavoCLI/<repo>");
+        Human("Or narrow to exactly one match and add --install to install it directly.");
+        return 0;
+    }
+
+    private static Dictionary<string, List<string>> InstalledRepoScopes(ParsedArgs opts)
+    {
+        var scopes = opts.Global ? new[] { "global" }
+            : opts.Project ? new[] { "project" }
+            : new[] { "project", "global" };
+
+        var map = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var scope in scopes)
+        {
+            var ctx = LoadContext(scope, Cwd);
+            if (ctx is null)
+                continue;
+            foreach (var record in ctx.Records)
+            {
+                var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    record.Name,
+                };
+                try
+                {
+                    var source = PackageSource.Parse(record.Source);
+                    if (source.Provider == "github"
+                        && string.Equals(source.OwnerPath, "SavoCLI", StringComparison.OrdinalIgnoreCase)
+                        && source.Repo is not null)
+                    {
+                        keys.Add(source.Repo);
+                    }
+                }
+                catch (SavoException)
+                {
+                    // Stored source no longer parses; the name key above still applies.
+                }
+
+                foreach (var key in keys)
+                {
+                    if (!map.TryGetValue(key, out var list))
+                    {
+                        list = new List<string>();
+                        map[key] = list;
+                    }
+                    if (!list.Contains(scope))
+                        list.Add(scope);
+                }
+            }
+        }
+        return map;
     }
 
     // --------------------------------------------------------------- paths

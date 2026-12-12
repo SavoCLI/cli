@@ -88,6 +88,10 @@ savo introduce --full                                # preload every skill inlin
 savo stage                                           # list lifecycle stages
 savo stage list
 savo stage research                                  # enter a lifecycle stage
+savo skills fetch remote                             # list remote skill repos (SavoCLI org)
+savo skills fetch remote dotnet                      # filter by runtime segment
+savo skills fetch remote --runtime ecma --pack react # filter flags also work
+savo skills fetch remote dotnet-performance --install # install the single match
 savo read dotnet-performance instructions/allocations.md
 savo paths                                           # where everything lives
 savo self-install [directory]
@@ -95,11 +99,11 @@ savo --help
 savo --version
 ```
 
-Aliases: `rm`, `ls`, `up`, `get-skill`, `get-file`, `intro`, `stages`.
+Aliases: `rm`, `ls`, `up`, `get-skill`, `get-file`, `intro`, `stages`, `skill`.
 
 `install`, `remove` and `update` accept several sources or names in one
 call. Read commands (`list`, `info`, `tags`, `get-skills`, `read`,
-`introduce`, `stage`) accept `-g`/`--global` or `-p`/`--project` to restrict
+`introduce`, `stage`, `skills`) accept `-g`/`--global` or `-p`/`--project` to restrict
 the scope; the default is the effective merged view. Value flags accept the
 `--mode=http` form, `--revision` also takes `--ref`/`--rev`, short flags
 combine (`-gp` works), and `-h`/`-v` are the short forms of `--help` and
@@ -114,6 +118,36 @@ Add `--json` to any command for a single JSON object on stdout. This is
 recommended for LLMs and scripts. Errors become `{"error": "..."}` (or an `errors` array
 for multi-target commands) and the exit code is non-zero. Human output goes
 to stdout, errors to stderr, so the two never mix.
+
+### Discovering remote skills
+
+`savo skills fetch remote` lists the public repositories under the
+`SavoCLI` GitHub organization. Repository names follow
+`[runtime]-[pack]` (for example `dotnet-performance` is runtime
+`dotnet`, pack `performance`; `ecma-three-js` is runtime `ecma`, pack
+`three-js`), so they filter by runtime segment:
+
+```bash
+savo skills fetch remote                            # everything
+savo skills fetch remote dotnet                     # positional runtime filter
+savo skills fetch remote --runtime ecma             # flag form
+savo skills fetch remote --pack react               # pack text filter
+savo skills fetch remote ecma react                 # runtime + text filters
+savo skills fetch remote dotnet-performance --install   # install the one match
+savo skills fetch remote dotnet-performance --install -g
+```
+
+Each row shows the repository, its runtime/pack split, whether it is
+already installed (project/global), and its description. Add `--json`
+for structured output (name, runtime, pack, description, URL, default
+branch, stars, archived/fork flags, installed scopes), `--installed-only`
+to show only installed packs, and `-g`/`--project` to scope those
+installed markers and any `--install`. `--install` requires exactly
+one match after filtering and installs it as
+`github:SavoCLI/<repo>` through the normal installer, honouring
+`-g`, `--mode`, `--branch`, and `--revision`. Listing is a plain
+unauthenticated GitHub API request whose JSON response is parsed by
+Savo; no GitHub CLI or credentials are required.
 
 ## Package sources
 

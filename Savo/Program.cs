@@ -78,6 +78,7 @@ public static class HelpText
           savo get-skills <tag-or-skill-name>...
           savo introduce [--full]                       introduce Savo into the conversation; tag/skill index for lookup (--full preloads all skills)
           savo stage [list|<name>]                      lifecycle stages: guidance, checks, next stage, stage skills loaded
+          savo skills fetch remote [--runtime <r>] [--pack <p>] [--install] [-g]
           savo read <skill-name> <path-inside-skill>
           savo init
           savo paths
@@ -103,14 +104,18 @@ public static class HelpText
           --mode     git or http
           --branch   branch to install / update to
           --revision pin or move to a specific commit revision
+          --runtime  filter remote skills by runtime segment (dotnet, ecma)
+          --pack     filter remote skills by pack segment/text
+          --install  with skills fetch remote: install the single matching repo
 
         Typical LLM workflow:
-          0. savo introduce --json                    (Savo greets you and hands over the tag index)
-          1. savo stage research --json               (then tags list / get-skills as the stage directs)
-          2. savo stage confirm                       (present the plan and get the user on board)
-          3. savo stage execute                       (do the work, loading skills as needed)
-          4. savo stage quality-control               (verify with quality skills and checks)
-          5. savo stage review                        (final review and hand over)
+          0. savo skills fetch remote --json          (discover/install packs by runtime when a skill is missing)
+          1. savo introduce --json                    (Savo greets you and hands over the tag index)
+          2. savo stage research --json               (then tags list / get-skills as the stage directs)
+          3. savo stage confirm                       (present the plan and get the user on board)
+          4. savo stage execute                       (do the work, loading skills as needed)
+          5. savo stage quality-control               (verify with quality skills and checks)
+          6. savo stage review                        (final review and hand over)
 
         Work through the stages in order, looking skills up with
         get-skills/read whenever a specialism comes up. Your project can
